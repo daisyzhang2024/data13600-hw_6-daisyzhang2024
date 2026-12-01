@@ -24,6 +24,8 @@ import random
 from datetime import timezone as dt_timezone
 from zoneinfo import ZoneInfo
 from django.utils import timezone
+from PIL import Image
+from pyzbar.pyzbar import decode
 
 CHICAGO = ZoneInfo("America/Chicago")
 
@@ -187,3 +189,29 @@ def getUploadsForCourse(course):
     # 4. Only the valid uploads
     return valid
 
+def decodeQR(image):
+    """
+    Decode the QR code in an image file (an uploaded file or a file
+    opened with open(path, 'rb')). Return the encoded text as a string,
+    or None if there is no readable QR code or the file is not an image.
+    """
+    try:
+        img = Image.open(image)
+        results = decode(img)
+        if not results:
+            # retry in grayscale; helps with lower-quality photos
+            results = decode(img.convert("L"))
+    except Exception:
+        return None
+    finally:
+        try:
+            image.seek(0)  # rewind so the upload can still be saved
+        except Exception:
+            pass
+
+    if not results:
+        return None
+    try:
+        return results[0].data.decode("utf-8")
+    except Exception:
+        return None

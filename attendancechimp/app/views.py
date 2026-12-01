@@ -4,7 +4,9 @@ views.py — HTTP request handlers for AttendanceChimp.
 Each view corresponds to one URL endpoint.  Views receive an HTTP request,
 interact with the database via models.py, and return an HTTP response.
 """
-
+from .models import (InstructorProfile, StudentProfile, Course, Enrollment,
+                     Lecture, QRCodeUpload, is_instructor, is_student,
+                     getUploadsForCourse, decodeQR)
 from django.shortcuts import render, redirect
 from django.http import (HttpResponse, HttpResponseForbidden,
                          HttpResponseBadRequest, JsonResponse)
@@ -190,23 +192,31 @@ def createLecture(request):
 
 @csrf_exempt
 def createQRCodeUpload(request):
-    """Upload a QR code image (POST, student only). """
-    
+    """Upload a QR code image (POST, student only)."""
     if request.method != "POST":
         return HttpResponse("Error: only POST is allowed", status=405)
     if not request.user.is_authenticated or not is_student(request.user):
         return HttpResponse("Unauthorized", status=401)
 
     image_file = request.FILES.get('imageUpload')
-    if not image_file:
-        return HttpResponse("Error: no image uploaded", status=400)
+    decoded_data = decodeQR(image_file) if image_file else None
 
-    decoded_data = ''
-    
-    #######
-    # Here we will eventually decode the QR code, compare to 
-    # the lecture code, and reject if they don't match. 
-    #######
+    matched_lecture = None
+    if decoded_data is not None:
+        matched_lecture = Lecture.objects.filter(qr_code_data=decoded_data).first()
+
+    # Store the upload first, valid or not (for auditing)
+    QRCodeUpload.objects.create(
+        student=request.user,
+        lecture=matched_lecture,
+        image=image_file,
+        decoded_data=decoded_data or '',
+        is_valid=matched_lecture is not None,
+    )
+
+    if matched_lecture is None:
+        return JsonResponse({"error": "Invalid QR code"}, status=400)
+    return JsonResponse({"status": "ok"}, status=200)
     
     QRCodeUpload.objects.create(
         student=request.user,
